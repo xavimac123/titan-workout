@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { window: {}, console };
 ctx.window = ctx;
-for (const f of ['js/catalog.js', 'js/figura.js', 'js/nombres.js', 'js/anim.js', 'js/ejercicios2.js', 'js/ejercicios3.js', 'js/ejercicios4.js', 'js/figura3d.js', 'js/poses.js', 'js/logic.js']) {
+for (const f of ['js/catalog.js', 'js/figura.js', 'js/nombres.js', 'js/anim.js', 'js/ejercicios2.js', 'js/ejercicios3.js', 'js/ejercicios4.js', 'js/ejercicios5.js', 'js/figura3d.js', 'js/poses.js', 'js/logic.js', 'js/salud.js']) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
 }
 const TW = ctx.TW;
@@ -127,6 +127,31 @@ ok(Math.abs(ma[1].v - 81) < 1e-9, 'promedio móvil de los registros');
   const g = TW.weekGoals(Q, [d]); ok(g.cardio.v === 30 && g.mov.v === 6, 'metas semanales suman cardio y movilidad');
   Q.logs.push({ date: '2026-01-01', ex: 'curl_biceps', sets: [{ reps: 7, load: 8 }], feel: 3 });
   ok(TW.suggest(Q, TW.getEx(Q, 'curl_biceps'), '2026-01-03').load === 6, 'muy duro y bajo el rango: baja una carga');
+}
+
+// ---------- v34 ----------
+{
+  const day = n => TW.ymd(TW.addDays(new Date(), n));
+  const P = base(eqAll, { profile: { weight: 100, height: 175, age: 35, sex: 'm', days: 4, minutes: 20, goal: 'definicion', targetKg: 90 }, body: [{ date: day(-28), kg: 100 }] });
+  let g = TW.goalPlan(P);
+  ok(g.k === 'peso' && g.w1 >= 14 && g.w2 <= 28 && g.w1 < g.w2, 'meta 100→90 kg: rango realista ' + g.w1 + '–' + g.w2 + ' semanas');
+  P.body.push({ date: day(-14), kg: 99 }, { date: day(0), kg: 98 });
+  g = TW.goalPlan(P); ok(Math.abs(g.pace + 0.5) < 0.06 && g.wr === 16, 'usa el ritmo real (' + g.pace + ' kg/sem, ' + g.wr + ' semanas)');
+  P.profile.targetKg = 40; ok(TW.goalPlan(P).to === TW.healthyKg(175), 'no acepta metas bajo el rango saludable');
+  P.profile.targetKg = 90; const n = TW.nutrition(P);
+  ok(n.lo >= 1500 && n.hi < n.tdee && n.adj && n.p2 < 200, 'nutrición: déficit moderado y proteína con peso ajustado');
+  ok(TW.nutrition(base(eqAll, { profile: { weight: 50, height: 170, age: 30, sex: 'f', days: 3, goal: 'definicion', targetKg: 45 } })).k === 'mantener', 'sin déficit con peso bajo');
+  ok(TW.nutrition(base(eqAll, { profile: { weight: 60, height: 165, age: 16, goal: 'definicion' } })) === null, 'sin calorías para menores');
+  const c0 = TW.exBase(P, 'curl_biceps').sets; TW.setDose(P, 'curl_biceps', 'sets', 1); ok(TW.getEx(P, 'curl_biceps').sets === c0 + 1, 'series propias'); TW.setDose(P, 'curl_biceps', 'sets', -1); ok(!P.dose.curl_biceps, 'volver al valor recomendado limpia el ajuste');
+  ok(TW.CATALOG.filter(e => e.type === 'fuerza' && e.pattern === 'aislamiento').every(e => e.rest <= 75), 'aislamiento con descansos de 75 s o menos');
+  ok(new Set(TW.CATALOG.map(e => e.id)).size === TW.CATALOG.length, 'ids únicos');
+  ok(TW.CATALOG.every(e => e.type === 'flex' || TW.M3[TW.M3MAP[e.id]]), 'todo ejercicio tiene figura 3D');
+  for (const l of [0, 1, 2, 3]) { const st = TW.pelvicSteps(l); ok(st.filter(x => x.k === 'on').length === TW.PELVIC[l].r + TW.PELVIC[l].q && st.every(x => x.s > 0) && TW.PELVIC[l].off >= TW.PELVIC[l].on, 'suelo pélvico nivel ' + (l + 1)); }
+  const A = { _at: 2, profile: { name: 'A' }, logs: [{ date: 'd1', ex: 'x', sets: [1, 1] }, { date: 'd2', ex: 'x', sets: [1] }], body: [{ date: 'd1', kg: 80 }], free: { d1: [{ ts: 1 }] }, photos: [1] };
+  const B = { _at: 1, profile: { name: 'B' }, logs: [{ date: 'd1', ex: 'x', sets: [1, 1, 1] }, { date: 'd3', ex: 'x', sets: [1] }], body: [{ date: 'd1', kg: 81 }], free: { d1: [{ ts: 1 }, { ts: 2 }] } };
+  const M = TW.mergeState(A, B), N = TW.mergeState(B, A);
+  ok(M.logs.length === 3 && M.logs.find(l => l.date === 'd1').sets.length === 3 && M.profile.name === 'A' && M.body[0].kg === 80 && M.free.d1.length === 2, 'unión de dos teléfonos sin perder registros');
+  ok(N.logs.length === 3 && N.profile.name === 'A' && N.body[0].kg === 80, 'la unión no depende del orden');
 }
 
 console.log(fails ? '\n' + fails + ' fallos' : '\nTodas las pruebas pasaron');

@@ -22,6 +22,15 @@
         q.onerror = function () { reject(q.error); };
       });
     },
+    del: async function (key) {
+      var db = await open();
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).delete(key);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    },
     set: async function (key, value) {
       var db = await open();
       return new Promise(function (resolve, reject) {

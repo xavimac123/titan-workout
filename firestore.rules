@@ -1,0 +1,20 @@
+rules_version = '2';
+// Cada persona solo lee y escribe lo suyo. Todo lo demás está cerrado.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function mine(uid) { return request.auth != null && request.auth.uid == uid; }
+    match /users/{uid} {
+      allow get, delete: if mine(uid);
+      allow create, update: if mine(uid)
+        && request.resource.data.keys().hasOnly(['rev', 'n', 'at', 'v'])
+        && request.resource.data.rev is int && request.resource.data.n is int
+        && request.resource.data.n > 0 && request.resource.data.n <= 12;
+      match /partes/{i} {
+        allow get, delete: if mine(uid);
+        allow create, update: if mine(uid)
+          && request.resource.data.keys().hasOnly(['rev', 'd'])
+          && request.resource.data.d is string && request.resource.data.d.size() <= 300000;
+      }
+    }
+  }
+}
