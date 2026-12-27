@@ -53,7 +53,7 @@ TW.PRESET_LOADS = (function () {
     kettlebell: [8]
   };
 })();
-TW.GOALS = { definicion: 'Definición muscular', calistenia: 'Calistenia', resistencia: 'Resistencia cardiovascular', flexibilidad: 'Flexibilidad' };
+TW.GOALS = { definicion: 'Bajar grasa y conservar músculo', calistenia: 'Calistenia', resistencia: 'Resistencia cardiovascular', flexibilidad: 'Flexibilidad' };
 TW.ALL_GOALS = Object.keys(TW.GOALS);
 TW.TYPES = { fuerza: 'Fuerza', cardio: 'Cardio', flex: 'Flexibilidad' };
 TW.PROGS = { reps: 'Repeticiones (sin carga)', carga: 'Doble progresión con carga', tiempo: 'Tiempo (segundos)', ladder: 'Escalera de progresión' };
@@ -158,7 +158,7 @@ TW.CATALOG = [
   E({ id: 'sentadilla_barra', name: 'Sentadilla con barra', pattern: 'sentadilla', muscles: ['cuadriceps', 'gluteos'], equip: ['barra', 'discos'], diff: 2, goals: ['definicion'], range: [6, 10], rest: 120, prog: 'carga', note: 'Barra sobre el trapecio, pecho arriba, rodillas siguen la línea de los pies.' }),
   E({ id: 'peso_muerto_rumano', name: 'Peso muerto rumano con mancuernas', pattern: 'bisagra', muscles: ['isquiotibiales', 'gluteos'], equip: ['mancuernas'], diff: 2, goals: ['definicion'], range: [8, 12], prog: 'carga', note: 'Bisagra desde la cadera con rodillas semiflexionadas; espalda plana.' }),
   E({ id: 'rdl_barra', name: 'Peso muerto rumano con barra', pattern: 'bisagra', muscles: ['isquiotibiales', 'gluteos'], equip: ['barra', 'discos'], diff: 2, goals: ['definicion'], range: [6, 10], rest: 120, prog: 'carga', note: 'Barra pegada a las piernas; baja hasta sentir el estiramiento de isquiotibiales.' }),
-  E({ id: 'hip_thrust_mancuerna', name: 'Puente de glúteo con mancuerna', pattern: 'bisagra', muscles: ['gluteos'], equip: ['mancuernas', 'banco'], diff: 1, goals: ['definicion'], range: [10, 15], prog: 'carga', note: 'Espalda alta apoyada en el banco; mancuerna sobre la cadera.' }),
+  E({ id: 'hip_thrust_mancuerna', name: 'Hip thrust con mancuerna', pattern: 'bisagra', muscles: ['gluteos'], equip: ['mancuernas', 'banco'], diff: 1, goals: ['definicion'], range: [10, 15], prog: 'carga', note: 'Espalda alta apoyada en el banco; mancuerna sobre la cadera.' }),
 
   /* Cardio */
   E({ id: 'caminata_rapida', name: 'Caminata rápida', pattern: 'cardio', muscles: ['cardio'], diff: 1, goals: ['resistencia', 'definicion'], type: 'cardio', minutes: 30, note: 'Ritmo que permita hablar en frases cortas.' }),
@@ -199,10 +199,4 @@ TW.bodySVG = function (muscles, size) {
   return `<svg class="body ${size || 'mini'}" viewBox="0 0 220 200" role="img" aria-label="Grupos musculares: ${label}">
     <g>${outline}${front}${calves}</g>
     <g transform="translate(110,0)">${outline}${back}${calves}</g></svg>`;
-};
-
-/* Perfil y equipo personales del usuario (se cargan con un botón; la edad no se incluye porque no se ha dado). */
-TW.MY = {
-  profile: { age: 34, weight: 115, height: 174, days: 4, targetKg: 107, goal: 'definicion', exp: 'principiante', minutes: 20, arm: 37, neck: 42.5, waist: 118, lowImpact: true, sex: 'm' },
-  equip: ['mancuernas', 'discos', 'barra', 'kettlebell', 'banda_rosa', 'banda_turquesa', 'cuerda_saltar']
 };

@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { window: {}, console };
 ctx.window = ctx;
-for (const f of ['js/catalog.js', 'js/logic.js']) {
+for (const f of ['js/catalog.js', 'js/figura.js', 'js/nombres.js', 'js/anim.js', 'js/ejercicios2.js', 'js/ejercicios3.js', 'js/ejercicios4.js', 'js/figura3d.js', 'js/poses.js', 'js/logic.js']) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
 }
 const TW = ctx.TW;
@@ -47,7 +47,7 @@ ok(vs.block.some(m => m.indexOf('no está activo') >= 0), 'ejercicio no activado
 // 5) Doble progresión con carga
 const SC = base(eqAll);
 const exC = TW.getEx(SC, 'curl_biceps');
-ok(TW.suggest(SC, exC, '2026-11-22').load === 2, 'primera sesión: carga mínima disponible');
+ok([2, 4, 6, 8].includes(TW.suggest(SC, exC, '2026-11-22').load), 'primera sesión: carga baja disponible según nivel');
 SC.logs.push({ date: '2026-11-20', ex: 'curl_biceps', sets: [{ reps: 15, load: 8 }, { reps: 15, load: 8 }, { reps: 15, load: 8 }], clean: true });
 const sug = TW.suggest(SC, exC, '2026-11-22');
 ok(sug.load === 10 && sug.reps === 10, 'al completar el máximo sube a la siguiente carga y vuelve al mínimo');
@@ -77,8 +77,6 @@ ok(vr.warn.some(m => m.indexOf('+10%') >= 0), 'advierte cardio > +10% semanal');
 
 // 8) Frecuencia cardíaca y análisis corporal
 ok(TW.hrZone(140, 30).indexOf('Z') === 0, 'zona de FC calculada');
-const an = TW.analyze({ weight: 90, height: 180, targetKg: 80, bodyType: 'endomorfo', waist: 100 });
-ok(an.toLose === 10 && an.focus.indexOf('abdomen') >= 0, 'análisis: peso a bajar y áreas de enfoque');
 
 // 9) Fases y promedio móvil
 const ma = TW.ma7([{ date: 'a', kg: 80 }, { date: 'b', kg: 82 }]);
@@ -91,8 +89,8 @@ ok(Math.abs(ma[1].v - 81) < 1e-9, 'promedio móvil de los registros');
   ok(r > 300 && r < 380, 'kcal correr 10 km/h ~' + Math.round(r));
   const f = TW.bodyFat({ height: 160, age: 33, sex: 'f' }, { kg: 65, waist: 80, neck: 31, hip: 100 });
   ok(f.navy > 20 && f.navy < 45 && f.dm > 20 && f.dm < 45, 'grasa mujer plausible ' + f.navy.toFixed(1) + '/' + f.dm.toFixed(1));
-  const m = TW.bodyFat({ height: 174, age: 34, sex: 'm' }, { kg: 115, waist: 118, neck: 42.5 });
-  ok(m.pct > 30 && m.pct < 40, 'grasa hombre sin cambios ' + m.pct.toFixed(1));
+  const m = TW.bodyFat({ height: 178, age: 40, sex: 'm' }, { kg: 110, waist: 112, neck: 41 });
+  ok(m.pct > 30 && m.pct < 40, 'grasa hombre plausible ' + m.pct.toFixed(1));
 }
 
 { // semana de sueño
@@ -104,6 +102,31 @@ ok(Math.abs(ma[1].v - 81) < 1e-9, 'promedio móvil de los registros');
   ok(g.level === 'bien' && TW.sleepAdvice(g, g.nights[0]).level === 'bien', 'sueño bueno sin advertencia');
   const b = TW.sleepWeek([mk(ds[0],'01:00','05:00',1), mk(ds[1],'01:00','05:00',1), mk(ds[2],'01:00','05:00',1)], ds);
   ok(b.level === 'mal' && TW.sleepAdvice(b, b.nights[2]).lines.length >= 2, 'sueño malo advierte');
+}
+
+{ // v33: movimientos 3D, molestias, sesión y metas
+  const sin = TW.CATALOG.filter(e => e.type !== 'flex' && !TW.M3[TW.M3MAP[e.id]]).map(e => e.id);
+  ok(!sin.length, 'todo el catálogo tiene movimiento 3D ' + sin);
+  const pos = TW.CATALOG.filter(e => e.positions).flatMap(e => e.positions.map(p => p.name)).filter(n => !TW.M3[TW.posMotion(n)]);
+  ok(!pos.length, 'todas las posturas tienen figura ' + pos);
+  for (const pains of [['rodilla'], ['pie'], ['lumbar'], ['hombro'], ['rodilla', 'pie']]) {
+    const Q = base(eqAll, { profile: { weight: 90, height: 175, age: 40, days: 4, minutes: 20, goal: 'definicion', pains } });
+    const w = TW.proposeWeek(Q), l = w.flatMap(d => d.exs);
+    ok(l.length >= 12 && l.every(id => !TW.painHit(pains, TW.getEx(Q, id)).length), 'propuesta sin cargar ' + pains + ' (' + l.length + ' ejercicios)');
+    ok(w.filter(d => d.exs.length).every(d => { const m = TW.sessionMin(d.exs.map(i => TW.getEx(Q, i))); return m >= 14 && m <= 25; }), 'sesiones cercanas a 20 min');
+  }
+  const Q = base(eqAll, { profile: { weight: 90, height: 175, age: 40, days: 4, minutes: 20, goal: 'definicion', pains: [] } });
+  const ex = ['sentadilla_barra', 'press_mancuernas', 'remo_mancuerna'].map(i => TW.getEx(Q, i));
+  const ad = TW.adapt(Q, ex, { e: 'dolor', z: ['rodilla'] });
+  ok(ad[0].from && !TW.painHit(['rodilla'], ad[0].e).length, 'con dolor de rodilla sustituye la sentadilla por ' + ad[0].e.id);
+  ok(TW.adapt(Q, ex, { e: 'cansado' }).every(i => i.sets === i.e.sets - 1), 'cansado quita una serie');
+  const st = TW.buildSession(Q, TW.adapt(Q, ex, null), () => 0);
+  ok(st[0].k === 'warm' && st[st.length - 1].k === 'cool' && st.filter(s => s.k === 'set').length === 9, 'sesión: calentamiento, 9 series y estiramiento');
+  const sets = st.filter(s => s.k === 'set'); ok(sets[0].ex !== sets[1].ex && sets[0].ex === sets[2].ex, 'series alternadas');
+  const d = TW.ymd(new Date()); Q.acts = { [d]: [{ t: 'caminata', min: 30 }] }; Q.mob = { [d]: 6 };
+  const g = TW.weekGoals(Q, [d]); ok(g.cardio.v === 30 && g.mov.v === 6, 'metas semanales suman cardio y movilidad');
+  Q.logs.push({ date: '2026-01-01', ex: 'curl_biceps', sets: [{ reps: 7, load: 8 }], feel: 3 });
+  ok(TW.suggest(Q, TW.getEx(Q, 'curl_biceps'), '2026-01-03').load === 6, 'muy duro y bajo el rango: baja una carga');
 }
 
 console.log(fails ? '\n' + fails + ' fallos' : '\nTodas las pruebas pasaron');

@@ -16,6 +16,8 @@
 
   TW.allEx = function (S) { return TW.CATALOG.concat(S.custom || []); };
   TW.getEx = function (S, id) { return TW.allEx(S).find(function (e) { return e.id === id; }); };
+  /* Repetidos del catálogo: siguen disponibles solo si ya los usaste. */
+  TW.LEGACY = { remo_banda_sentado: 1 };
   TW.status = function (S, id) { return (S.status && S.status[id]) || 'disponible'; };
   TW.IMPACT = ['saltar_cuerda', 'burpees', 'jumping_jacks', 'high_knees'];
   TW.lowImpact = function (S) { return !S.profile || S.profile.lowImpact !== false; };
@@ -224,7 +226,11 @@
     var sets = last.sets.filter(Boolean);
     var minReps = Math.min.apply(null, sets.map(function (s) { return s.reps || 0; }));
     var lastLoad = sets[0].load == null ? null : sets[0].load;
-    var allHit = sets.every(function (s) { return (s.reps || 0) >= hi; });
+    var allHit = sets.every(function (s) { return (s.reps || 0) >= hi; }), k = loads.indexOf(lastLoad);
+    /* sensación registrada al terminar: 1 fácil · 2 justo · 3 muy duro */
+    if (e.prog === 'carga' && last.feel === 3 && minReps < lo && k > 0) return { reps: lo, load: loads[k - 1], down: true };
+    if (e.prog === 'carga' && last.feel === 3) return { reps: TW.clamp(minReps, lo, hi), load: lastLoad };
+    if (e.prog === 'carga' && last.feel === 1 && minReps >= (lo + hi) / 2) allHit = true;
     if (e.prog === 'carga') {
       if (allHit) {
         var nl = lastLoad == null ? null : TW.nextLoad(loads, lastLoad);
@@ -339,11 +345,117 @@
   };
 
   /* Propuesta semanal: solo ejercicios activables (equipo + nivel), repartidos por patrón. */
-  /* Minutos estimados de un ejercicio (series × (40 s de trabajo + descanso)). */
-  TW.estMin = function (e) {
+  /* Minutos por ejercicio. Con series alternadas (ALT) se descansa ~45 s entre ejercicios distintos: el mismo músculo
+     sigue teniendo unos 2 min de pausa (45 s + serie del otro + 45 s) y la sesión rinde más en poco tiempo. */
+  TW.ALT = true; TW.ALT_REST = 45; TW.WARM_MIN = 3; TW.COOL_MIN = 2;
+  TW.estMin = function (e, sets) {
     if (e.type === 'cardio') return e.minutes || 10;
     if (e.type === 'flex') return Math.max(1, Math.round((e.positions || []).reduce(function (a, p) { return a + p.sec; }, 0) / 60));
-    return Math.max(1, Math.round((e.sets || 3) * (40 + (e.rest || 60)) / 60));
+    return Math.max(1, Math.round((sets || e.sets || 3) * (40 + (TW.ALT ? TW.ALT_REST : e.rest || 60)) / 60));
+  };
+  TW.sessionMin = function (exs) { return exs.length ? TW.WARM_MIN + TW.COOL_MIN + exs.reduce(function (a, e) { return a + TW.estMin(e); }, 0) : 0; };
+
+  /* Molestias: ejercicios que conviene evitar según la zona (criterio práctico de carga articular, no diagnóstico). */
+  TW.PAINS = { rodilla: 'Rodilla', pie: 'Pie o tobillo', lumbar: 'Espalda baja', hombro: 'Hombro', muneca: 'Muñeca' };
+  var AVOID = {
+    rodilla: /^(zancad|sentadilla_(bulgara|pared|frontal|barra|sumo|tempo)|goblet_pausa|step_up|gym_extension|gym_prensa|burpees|saltar|jumping|high_knees|mountain)/,
+    pie: /^(saltar|burpees|jumping|high_knees|elevacion_pantorrillas|pantorrilla|step_up|zancada_caminando|mountain)/,
+    lumbar: /^(remo_barra|remo_mancuernas_2|remo_mochila|peso_muerto|rdl_|kb_swing|superman|elevacion_piernas|sentadilla_(barra|frontal)|pajaros|patada_triceps|crunch$)/,
+    hombro: /^(press_(hombro|arnold|inclinado|banca)|kb_press|pike|fondos|dominadas|elevacion(es)?_(lateral|frontal)|extension_(triceps|mochila)|pullover|gym_(press_hombro|jalon)|flexiones_(pies|diamante|banda))/,
+    muneca: /^(flexiones|pike|fondos|mountain|burpees|bird_dog|curl_barra|kb_swing)/
+  };
+  TW.painHit = function (zones, e) { return (zones || []).filter(function (z) { return AVOID[z] && AVOID[z].test(e.id); }); };
+
+  /* Adapta la sesión al estado del día. ck: { e: 'bien' | 'cansado' | 'dolor', z: [zonas] } */
+  TW.adapt = function (S, exs, ck) {
+    var zones = ((S.profile && S.profile.pains) || []).slice(), out = [], used = {}; ck = ck || {};
+    if (ck.e === 'dolor') (ck.z || []).forEach(function (z) { if (zones.indexOf(z) < 0) zones.push(z); });
+    exs.forEach(function (e) { used[e.id] = 1; });
+    exs.forEach(function (e) {
+      var it = { e: e, sets: e.sets }, hit = TW.painHit(zones, e);
+      if (hit.length) {
+        var sub = TW.substitutes(S, e).filter(function (x) { return !used[x.id] && !TW.painHit(zones, x).length; })[0];
+        if (!sub && ['sentadilla', 'zancada', 'bisagra'].indexOf(e.pattern) >= 0) sub = TW.allEx(S).filter(function (x) { return ['bisagra', 'sentadilla'].indexOf(x.pattern) >= 0 && TW.hasEquip(S, x) && x.diff <= TW.level(S) && !used[x.id] && !TW.painHit(zones, x).length && TW.status(S, x.id) !== 'descartado'; })[0];
+        if (!sub) { out.push({ e: e, sets: e.sets, drop: true, why: hit }); return; }
+        used[sub.id] = 1; it = { e: sub, sets: sub.sets, from: e, why: hit };
+      }
+      if (ck.e === 'cansado' && it.e.type === 'fuerza') it.sets = Math.max(2, it.sets - 1);
+      out.push(it);
+    });
+    return out;
+  };
+
+  /* Orden de la sesión: grandes primero y parejas de zonas distintas para alternar. */
+  TW.pairUp = function (items) {
+    var up = { empuje: 1, tiron: 2, sentadilla: 3, bisagra: 4, zancada: 3, core: 5, aislamiento: 6 }, F = items.filter(function (i) { return i.e.type === 'fuerza'; }), big = function (i) { return ['aislamiento', 'core'].indexOf(i.e.pattern) >= 0 ? 1 : 0; }, blocks = [];
+    F = F.slice().sort(function (a, b) { return big(a) - big(b) || (b.e.diff || 1) - (a.e.diff || 1); });
+    while (F.length) {
+      var a = F.shift(), k = -1;
+      if (TW.ALT) for (var i = 0; i < F.length; i++) { var same = F[i].e.muscles[0] === a.e.muscles[0] || up[F[i].e.pattern] === up[a.e.pattern]; if (!same) { k = i; break; } }
+      if (TW.ALT && k < 0 && F.length) k = 0;
+      blocks.push(k >= 0 ? [a, F.splice(k, 1)[0]] : [a]);
+    }
+    return blocks;
+  };
+  var COOL = {
+    pecho: ['Brazo en marco de puerta'], espalda: ['Postura del niño'], hombros: ['Brazo cruzado al pecho'], biceps: ['Brazo en marco de puerta'], triceps: ['Tríceps sobre la cabeza'],
+    cuadriceps: ['De pie, talón al glúteo'], isquiotibiales: ['Sentado, alcanzar punta de pies'], gluteos: ['Figura 4 tumbado'], abdomen: ['Gato-vaca'], pantorrillas: ['Pared, rodilla estirada']
+  };
+  TW.coolFor = function (items, zones) {
+    var cnt = {}, out = []; items.forEach(function (i) { (i.e.muscles || []).forEach(function (m, k) { if (COOL[m]) cnt[m] = (cnt[m] || 0) + (k ? .5 : 1); }); });
+    if (zones && zones.indexOf('rodilla') >= 0) delete cnt.cuadriceps;
+    Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).forEach(function (m) { var n = COOL[m][0]; if (out.length < 4 && !out.some(function (x) { return x.name === n; })) out.push({ k: 'cool', name: n, sec: 30, mo: TW.posMotion && TW.posMotion(n), m: m }); });
+    return out;
+  };
+  TW.warmFor = function (items) {
+    var leg = items.some(function (i) { return ['sentadilla', 'bisagra', 'zancada'].indexOf(i.e.pattern) >= 0; }), up = items.some(function (i) { return ['empuje', 'tiron'].indexOf(i.e.pattern) >= 0; });
+    var w = [{ name: 'Marcha en el sitio', mo: 'march', sec: 60, tip: 'Ritmo cómodo, brazos activos. Sin saltar.' }];
+    if (up) w.push({ name: 'Círculos de brazos', mo: 'arm_circles', sec: 30, tip: 'Pequeños y luego amplios; cambia el sentido a la mitad.' });
+    if (leg) w.push({ name: 'Círculos de cadera', mo: 'hip_circles', sec: 30, tip: 'Amplios y lentos, cambia el sentido a la mitad.' }, { name: 'Puente de glúteo sin peso', mo: 'bridge', sec: 30, tip: 'Lento, aprieta glúteos arriba.' });
+    if (!leg || w.length < 4) w.push({ name: 'Gato-vaca', mo: 's_catcow', sec: 30, tip: 'Acompaña cada movimiento con la respiración.' });
+    return w.map(function (x) { return Object.assign({ k: 'warm' }, x); });
+  };
+  /* Pasos de la sesión guiada: calentamiento → series (alternadas) → estiramiento. done(e) = series ya registradas hoy. */
+  TW.buildSession = function (S, items, done) {
+    items = items.filter(function (i) { return !i.drop; }); var steps = [], any = items.some(function (i) { return done(i.e) > 0; });
+    if (!any) steps = steps.concat(TW.warmFor(items));
+    TW.pairUp(items).forEach(function (b, bi) {
+      var mx = Math.max.apply(null, b.map(function (i) { return i.sets; }));
+      for (var s = 0; s < mx; s++) b.forEach(function (i) { if (s < i.sets && s >= done(i.e)) steps.push({ k: 'set', ex: i.e.id, idx: s, of: i.sets, block: bi + 1, pair: b.length > 1, last: s === i.sets - 1, rest: b.length > 1 ? TW.ALT_REST : (i.e.rest || 60) }); });
+    });
+    items.filter(function (i) { return i.e.type === 'cardio' && !done(i.e); }).forEach(function (i) { steps.push({ k: 'cardio', ex: i.e.id, sec: (i.e.minutes || 10) * 60 }); });
+    var fx = items.filter(function (i) { return i.e.type === 'flex' && !done(i.e); });
+    fx.forEach(function (i) { i.e.positions.forEach(function (p, k) { steps.push({ k: 'cool', name: p.name, sec: p.sec, mo: TW.posMotion(p.name), flex: i.e.id, last: k === i.e.positions.length - 1 }); }); });
+    if (!fx.length) steps = steps.concat(TW.coolFor(items, S.profile && S.profile.pains));
+    return steps;
+  };
+  TW.stepsMin = function (steps) { return Math.max(1, Math.round(steps.reduce(function (a, s) { return a + (s.k === 'set' ? 40 + s.rest : s.sec + 5); }, 0) / 60)); };
+  /* Rutina corta de movilidad de cuerpo completo para días sin fuerza. */
+  TW.mobility = function (S) {
+    var kn = ((S.profile && S.profile.pains) || []).indexOf('rodilla') >= 0;
+    return [['Gato-vaca', 40], ['Postura del niño', 40], ['Libro abierto tumbado de lado', 40], ['Figura 4 tumbado', 40], ['Sentado, alcanzar punta de pies', 40], kn ? ['Mariposa', 40] : ['Zancada baja, rodilla al suelo', 40], ['Brazo en marco de puerta', 40], ['Pared, rodilla estirada', 40]]
+      .map(function (x) { return { k: 'cool', name: x[0], sec: x[1], mo: TW.posMotion(x[0]), mob: true }; });
+  };
+
+  /* ---------- metas de la semana ----------
+     Referencia: 30 min aeróbicos 5 días/semana, fuerza 2 o más días y flexibilidad 2 días × 10 min (ACSM, en el manual del proyecto).
+     La meta de cardio empieza baja y sube en la revisión semanal hasta 150 min. */
+  TW.CARDIO_MAX = 150;
+  TW.cardioGoal = function (S) { return (S.settings && S.settings.cardioGoal) || 90; };
+  TW.weekGoals = function (S, dates) {
+    var str = {}, card = 0, mob = 0;
+    (S.logs || []).forEach(function (l) { if (dates.indexOf(l.date) < 0) return; if (l.sets && l.sets.some(Boolean)) str[l.date] = 1; if (l.cardio) card += Number(l.cardio.min) || 0; if (l.flexDone && !l.viaRun) mob += 4; });
+    dates.forEach(function (d) {
+      ((S.acts || {})[d] || []).forEach(function (a) { card += Number(a.min) || 0; });
+      ((S.free || {})[d] || []).forEach(function (f) { var e = f.id && TW.getEx(S, f.id); if (f.mode === 't' && e && e.type === 'cardio') card += f.min || 0; if (e && e.type === 'flex') mob += f.min || 0; });
+      mob += ((S.mob || {})[d]) || 0;
+    });
+    return { fuerza: { v: Object.keys(str).length, t: (S.week || []).filter(function (d) { return d.exs.length; }).length || Number(S.profile.days) || 3 }, cardio: { v: Math.round(card), t: TW.cardioGoal(S) }, mov: { v: Math.round(mob), t: 20 } };
+  };
+  /* Caminata sugerida para un día sin fuerza: lo que falta repartido en los días libres que quedan. */
+  TW.walkMin = function (S, dates, i) {
+    var g = TW.weekGoals(S, dates).cardio, left = Math.max(0, g.t - g.v), free = 0; for (var k = i; k < 7; k++) if (!(S.week[k] && S.week[k].exs.length)) free++;
+    return left ? TW.clamp(Math.ceil(left / Math.max(1, free) / 5) * 5, 10, 30) : 0;
   };
   /* Ejercicios extra recomendados si sobra tiempo: mismos grupos del día, equipo disponible, sin impacto. */
   TW.extras = function (S, exs, remaining) {
@@ -370,60 +482,33 @@
     }
     return out;
   };
+  /* Torso y pierna alternados: cada músculo se entrena 2 veces por semana con 48 h o más entre medias. */
   TW.proposeWeek = function (S) {
-    var n = TW.clamp(Number(S.profile.days) || 3, 3, 6);
-    var slots = { 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] }[n];
-    var level = TW.level(S), goal = S.profile.goal;
-    var focus = new Set(S.focusAreas || []);
-    var pool = TW.allEx(S).filter(function (e) {
-      return TW.hasEquip(S, e) && e.diff <= level && ['disponible', 'activo'].indexOf(TW.status(S, e.id)) >= 0;
-    });
+    var n = TW.clamp(Number(S.profile.days) || 3, 3, 6), slots = { 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] }[n];
+    var level = TW.level(S), goal = S.profile.goal, focus = new Set(S.focusAreas || []), pains = S.profile.pains || [], fav = S.fav || {};
+    var pool = TW.allEx(S).filter(function (e) { return e.type === 'fuerza' && TW.hasEquip(S, e) && e.diff <= level && !TW.LEGACY[e.id] && ['disponible', 'activo'].indexOf(TW.status(S, e.id)) >= 0 && !TW.painHit(pains, e).length; });
     var score = function (e) {
-      return (e.goals.indexOf(goal) >= 0 ? 3 : 0) +
-        (e.muscles.some(function (m) { return focus.has(m); }) ? 2 : 0) +
-        (TW.status(S, e.id) === 'activo' ? 1 : 0);
+      var s = (e.goals.indexOf(goal) >= 0 ? 2 : 0) + (e.muscles.some(function (m) { return focus.has(m); }) ? 1 : 0) + (fav[e.id] ? 3 : 0);
+      /* bajar grasa conservando músculo: carga externa progresiva o escalera de calistenia antes que bandas ligeras */
+      if (goal === 'definicion' || goal === 'hipertrofia') s += (e.prog === 'carga' && TW.loadsFor(S, e).length ? 2 : e.ladder ? 1.5 : 0) + (e.goals.indexOf('hipertrofia') >= 0 ? .5 : 0);
+      if (e.unit === 'seg' && e.pattern !== 'core') s -= 2; if (e.id === 'mountain_climbers') s -= 2;
+      return s;
     };
-    var pick = function (filterFn, used) {
-      return pool.filter(function (e) { return filterFn(e) && !used.has(e.id); })
-        .sort(function (a, b) { return score(b) - score(a); })[0];
-    };
-    /* Cada patrón grande se entrena 2 veces por semana (3 y 4 días); lo grande va primero. */
-    var PLANS = {
-      3: [['sentadilla', 'empuje', 'tiron', 'core'], ['bisagra', 'tiron', 'empuje', 'core'], ['zancada', 'empuje', 'tiron', 'core']],
-      4: [['empuje', 'tiron', 'aisl_sup', 'core'], ['sentadilla', 'bisagra', 'core'], ['tiron', 'empuje', 'aisl_sup', 'core'], ['zancada', 'bisagra', 'aisl_inf']],
-      5: [['empuje', 'tiron', 'aisl_sup'], ['sentadilla', 'bisagra', 'core'], ['tiron', 'empuje', 'core'], ['zancada', 'bisagra', 'aisl_inf'], ['empuje', 'tiron', 'sentadilla', 'core']],
-      6: [['empuje', 'tiron', 'aisl_sup'], ['sentadilla', 'bisagra', 'core'], ['tiron', 'empuje', 'core'], ['zancada', 'bisagra', 'aisl_inf'], ['empuje', 'tiron', 'aisl_sup'], ['sentadilla', 'bisagra', 'core']]
-    };
-    var PLAN = PLANS[n];
-    var budget = Number(S.profile.minutes) || 20;
-    var week = [0, 1, 2, 3, 4, 5, 6].map(function () { return { exs: [] }; });
-    var lastIdx = slots[slots.length - 1], weekUsed = new Set();
-
-    slots.forEach(function (dayIdx, i) {
-      var used = new Set(), picks = [], spent = 0;
-      var add = function (e) { used.add(e.id); weekUsed.add(e.id); picks.push(e.id); spent += TW.estMin(e); };
-      PLAN[i].forEach(function (p) {
-        var UP = ['pecho', 'espalda', 'hombros', 'biceps', 'triceps'], LOW = ['gluteos', 'cuadriceps', 'isquiotibiales', 'pantorrillas'];
-        var fits = function (x) {
-          if (p === 'aisl_sup') return x.pattern === 'aislamiento' && x.muscles.every(function (m) { return UP.indexOf(m) >= 0; });
-          if (p === 'aisl_inf') return x.pattern === 'aislamiento' && x.muscles.every(function (m) { return LOW.indexOf(m) >= 0; });
-          return x.pattern === p;
-        };
-        var cand = pool.filter(function (x) { return x.type === 'fuerza' && fits(x) && !used.has(x.id); })
-          .sort(function (a, b) { return (score(b) - (weekUsed.has(b.id) ? 2.5 : 0)) - (score(a) - (weekUsed.has(a.id) ? 2.5 : 0)); })[0];
-        if (!cand) return;
-        if (picks.length >= 2 && spent + TW.estMin(cand) > budget + 2) return;
-        add(cand);
+    var is = function (pat, mus) { return function (e) { return e.pattern === pat && (!mus || mus.indexOf(e.muscles[0]) >= 0); }; };
+    var SL = { sq: is('sentadilla'), hinge: is('bisagra'), lunge: is('zancada'), chest: is('empuje', ['pecho']), press: is('empuje', ['hombros']), pull: is('tiron', ['espalda']), core: is('core'),
+      delt: function (e) { return e.muscles[0] === 'hombros' && e.pattern !== 'empuje'; }, bi: is('aislamiento', ['biceps']), tri: function (e) { return e.muscles[0] === 'triceps'; }, calf: is('aislamiento', ['pantorrillas']), glute: function (e) { return e.muscles[0] === 'gluteos' && e.pattern !== 'sentadilla'; }, ham: function (e) { return e.muscles[0] === 'isquiotibiales'; } };
+    var TA = ['chest', 'pull', 'press', 'core', 'bi', 'tri'], PA = ['sq', 'hinge', 'core', 'calf', 'glute', 'ham'], TB = ['pull', 'chest', 'delt', 'bi', 'tri', 'core'], PB = ['ham', 'lunge', 'core', 'glute', 'calf', 'sq'];
+    var PLAN = { 3: [['sq', 'chest', 'pull', 'core', 'press'], ['hinge', 'press', 'pull', 'core', 'glute'], ['lunge', 'chest', 'pull', 'core', 'ham']], 4: [TA, PA, TB, PB], 5: [TA, PA, TB, PB, ['sq', 'chest', 'pull', 'core', 'delt']], 6: [TA, PA, TB, PB, ['press', 'pull', 'chest', 'bi', 'tri'], ['hinge', 'sq', 'core', 'calf', 'glute']] }[n];
+    var ALTN = { lunge: ['sq', 'glute', 'hinge'], sq: ['lunge', 'glute'], press: ['delt', 'chest'], delt: ['press'], ham: ['hinge', 'glute'], hinge: ['ham', 'glute'], chest: ['press', 'tri'], pull: ['bi'], calf: ['glute'] };
+    var budget = (Number(S.profile.minutes) || 20), wk = {}, week = [0, 1, 2, 3, 4, 5, 6].map(function () { return { exs: [] }; });
+    slots.forEach(function (di, i) {
+      var used = {}, picks = [], spent = TW.WARM_MIN + 1;
+      PLAN[i].forEach(function (sl) {
+        var c = null; [sl].concat(ALTN[sl] || []).some(function (k) { c = pool.filter(function (e) { return SL[k](e) && !used[e.id]; }).sort(function (a, b) { return (score(b) - (wk[b.id] || 0) * 2.6) - (score(a) - (wk[a.id] || 0) * 2.6) || a.diff - b.diff; })[0]; return c; });
+        if (!c || (picks.length >= 3 && spent + TW.estMin(c) > budget + 2) || picks.length >= 7) return;
+        used[c.id] = 1; wk[c.id] = (wk[c.id] || 0) + 1; picks.push(c.id); spent += TW.estMin(c);
       });
-      if ((goal === 'resistencia' || goal === 'definicion') && i % 2 === 1 && spent + 8 <= budget + 2) {
-        var c = pick(function (x) { return x.type === 'cardio'; }, used);
-        if (c) add(c);
-      }
-      if (goal === 'flexibilidad' || dayIdx === lastIdx) {
-        var f = pick(function (x) { return x.type === 'flex'; }, used);
-        if (f) add(f);
-      }
-      week[dayIdx].exs = picks;
+      week[di].exs = picks;
     });
     return week;
   };
@@ -458,26 +543,34 @@
     return out;
   };
 
-  /* Fases y hitos */
+  /* Fases y hitos: un solo objetivo de fondo (bajar grasa conservando músculo) con énfasis distinto. */
+  TW.METRICS = { peso: ['Peso (kg)', 1], cintura: ['Cintura (cm)', 1], flexiones: ['Flexiones seguidas', 0], plancha: ['Plancha (s)', 0], cardio: ['Cardio semanal (min)', 0], sitreach: ['Alcance sentado (cm)', 0], dominadas: ['Dominadas', 0], pies: ['Flexiones pies elevados', 0], bici: ['Bici: km en una sesión', 0] };
+  var bestReps = function (S, re) { var m = 0; (S.logs || []).forEach(function (l) { if (re.test(l.ex) && l.sets) l.sets.forEach(function (s) { if (s && s.reps > m) m = s.reps; }); }); return m; };
   TW.metric = function (S, key) {
     if (key === 'dominadas') return TW.maxReps(S, 'dominadas');
     if (key === 'pies') return TW.maxReps(S, 'flexiones_pies_elevados');
     if (key === 'bici') return TW.maxKm(S, 'bici_estatica');
+    if (key === 'flexiones') return Math.max(Number((S.assess || {}).flexiones) || 0, bestReps(S, /^flexiones$/));
+    if (key === 'plancha') return Math.max(Number((S.assess || {}).plancha) || 0, bestReps(S, /^plancha$/));
+    if (key === 'cardio') { var st = TW.weekStart(new Date()), best = 0; for (var w = 0; w < 3; w++) { var ds = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return TW.ymd(TW.addDays(st, i - 7 * w)); }); best = Math.max(best, TW.weekGoals(S, ds).cardio.v); } return best; }
     if (key === 'sitreach') { var t = (S.tests || []).filter(function (x) { return x.name === 'sitreach'; }).slice(-1)[0]; return t ? t.value : 0; }
-    if (key === 'peso') { var b = S.body.slice(-1)[0]; return b ? b.kg : S.profile.weight; }
+    var by = (S.body || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    if (key === 'cintura') { var c = by.filter(function (b) { return b.waist > 0; }).slice(-1)[0]; return c ? c.waist : (S.profile.waist || 0); }
+    if (key === 'peso') { var b = by.slice(-1)[0]; return b ? b.kg : S.profile.weight; }
     return 0;
   };
-  TW.defaultPhases = function (S) {
-    var start = TW.ymd(new Date()), goal = S.profile.goal;
-    var others = TW.ALL_GOALS.filter(function (g) { return g !== goal; });
-    var T = S.profile.targetKg || S.profile.weight;
-    var tg = { dominadas: 3, pies: 8, bici: 10, sitreach: 10, peso: T };
+  TW.defaultPhases = function (S, start0) {
+    var d0 = start0 || TW.ymd(new Date()), at = function (m) { return TW.ymd(TW.addDays(TW.parseYmd(d0), Math.round(m * 30.4))); };
+    var w = TW.metric(S, 'peso') || S.profile.weight, T = S.profile.targetKg && S.profile.targetKg < w ? S.profile.targetKg : w, wa = TW.metric(S, 'cintura'), pu = TW.metric(S, 'flexiones'), pl = TW.metric(S, 'plancha'), g = S.profile.goal || 'definicion', r = Math.round;
+    var step = function (k) { return Math.round((w - (w - T) * k) * 10) / 10; }, ws = function (k) { return wa ? r(wa - k) : null; }, lose = T < w;
+    var mk = function (id, name, m, from, rir, crit, tg) { Object.keys(tg).forEach(function (k) { if (tg[k] == null) delete tg[k]; }); return { id: id, name: name, months: m, goal: g, sessions: S.profile.days, start: at(from), rir: rir, criteria: crit, targets: tg, v: 2 }; };
     return [
-      { id: 'p1', name: 'Fase 1 · Base', months: 2, goal: goal, sessions: S.profile.days, start: start, criteria: 'Técnica limpia en todos los ejercicios y asistencia ≥ 85% durante 4 semanas.', targets: tg },
-      { id: 'p2', name: 'Fase 2 · Construcción', months: 3, goal: others[0], sessions: S.profile.days, start: start, criteria: 'Completar el máximo de repeticiones en todas las series durante 2 semanas.', targets: tg },
-      { id: 'p3', name: 'Fase 3 · Consolidación', months: 2, goal: others[1], sessions: S.profile.days, start: start, criteria: 'Hitos de la fase en ≥ 80% y asistencia ≥ 85%.', targets: tg }
+      mk('p1', 'Base', 2, 0, 3, 'Crear el hábito y dominar la técnica. Termina cada serie con 3 repeticiones de reserva.', { peso: lose ? step(.35) : null, cintura: ws(2), plancha: Math.max(30, r(pl * 1.3)), cardio: 120 }),
+      mk('p2', 'Construcción', 3, 2, 2, 'Subir cargas poco a poco para conservar músculo mientras baja la grasa. Deja 1–2 repeticiones de reserva.', { peso: lose ? step(.8) : null, cintura: ws(5), flexiones: Math.max(10, pu + 5), cardio: 150 }),
+      mk('p3', 'Consolidación', 2, 5, 2, 'Sostener lo logrado: mantener fuerza y peso sin aumentar el esfuerzo.', { peso: lose ? T : null, cintura: ws(7), flexiones: Math.max(15, pu + 10), sitreach: 10, cardio: 150 })
     ];
   };
+  TW.curPhase = function (S) { var t = TW.ymd(new Date()), c = (S.phases || [])[0]; (S.phases || []).forEach(function (p) { if (p.start <= t) c = p; }); return c; };
   TW.phaseProgress = function (S, ph) {
     var start = TW.parseYmd(ph.start), now = new Date();
     var weeks = Math.max(1, Math.min(ph.months * 4.3, (now - start) / (7 * 864e5) + 1));
@@ -487,36 +580,6 @@
       if (x >= start && x <= now) done++;
     });
     return { done: done, planned: planned, pct: Math.min(100, Math.round(done / planned * 100)) };
-  };
-
-  /* Análisis corporal (reglas simples, sin IA ni diagnóstico) */
-  TW.analyze = function (p) {
-    var h = (p.height || 0) / 100;
-    var bmi = h ? p.weight / (h * h) : null;
-    var cat = bmi == null ? '—' : bmi < 18.5 ? 'Bajo peso' : bmi < 25 ? 'Normal' : bmi < 30 ? 'Sobrepeso' : 'Obesidad';
-    var ratio = p.waist && p.height ? p.waist / p.height : null;
-    var toLose = Math.max(0, p.weight - (p.targetKg || p.weight));
-    var TYPES = {
-      ectomorfo: { focus: ['pecho', 'espalda', 'cuadriceps', 'gluteos'], note: 'Complexión delgada: prioriza progresión de cargas y repeticiones en rango; cardio moderado.' },
-      mesomorfo: { focus: ['espalda', 'hombros', 'pecho'], note: 'Buena respuesta a la progresión: equilibra empuje y tirón y evita excesos de volumen.' },
-      endomorfo: { focus: ['abdomen', 'cuadriceps', 'gluteos', 'espalda'], note: 'Mayor tendencia a acumular grasa: combina fuerza con cardio regular y prioriza piernas y espalda.' },
-      mixto: { focus: ['espalda', 'abdomen'], note: 'Complexión mixta: plan equilibrado entre fuerza y resistencia.' }
-    };
-    var t = TYPES[p.bodyType] || TYPES.mixto;
-    var focus = t.focus.slice();
-    if (ratio != null && ratio >= 0.5 && focus.indexOf('abdomen') < 0) focus.push('abdomen');
-    return {
-      bmi: bmi == null ? null : Math.round(bmi * 10) / 10,
-      cat: cat,
-      ratio: ratio == null ? null : Math.round(ratio * 100) / 100,
-      toLose: Math.round(toLose * 10) / 10,
-      weeksMin: toLose ? Math.ceil(toLose / 0.8) : 0,
-      weeksMax: toLose ? Math.ceil(toLose / 0.5) : 0,
-      bodyType: p.bodyType || 'mixto',
-      note: t.note,
-      focus: focus,
-      ratioNote: ratio != null && ratio >= 0.5 ? 'La relación cintura/estatura es igual o mayor a 0,5. Es un indicador de referencia: consulta a un profesional de salud.' : ''
-    };
   };
 
   /* Promedio móvil de los últimos 7 registros de peso. */
