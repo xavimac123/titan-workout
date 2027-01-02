@@ -37,8 +37,22 @@
       B[k].palm = {}; ['L', 'R'].forEach(function (s) { var e = M[k].ex; B[k].palm[s] = norm(mul(cross(sub(e['grip' + s], M[k].J['hand' + s]), sub(e['idx' + s], e['pky' + s])), s === 'L' ? 1 : -1)); });
       RIG[k] = makeRig(M[k].J, M[k].ex);
     });
+    shoulderTwist();
     TW.MESH = { ok: 1 };
     return B;
+  }
+  /* Hueso auxiliar en la parte alta de cada brazo: el hombro gira menos que el codo y la piel no se retuerce. */
+  function shoulderTwist() {
+    var bi = B.bi = new Uint8Array(B.bi), bw = B.bw = new Uint8Array(B.bw), p = B.m.p;
+    ['L', 'R'].forEach(function (s) {
+      var u = B.bones.indexOf('uarm' + s), h = B.bones.length, A = B.m.J['uarm' + s], ax = sub(B.m.J['farm' + s], A), q = dot(ax, ax); B.bones = B.bones.concat('sh' + s); B.m.J['sh' + s] = B.m.J['uarm' + s]; B.f.J['sh' + s] = B.f.J['uarm' + s];
+      for (var i = 0; i < B.n; i++) {
+        var a = -1, z = -1, j; for (j = 0; j < 4; j++) { if (bi[i * 4 + j] === u && bw[i * 4 + j]) a = j; }
+        if (a < 0) continue; for (j = 0; j < 4; j++) if (j !== a && (z < 0 || bw[i * 4 + j] < bw[i * 4 + z])) z = j;
+        var t = Math.max(0, Math.min(1, (dot(sub([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], A), ax) / q - .1) / .75)), w = bw[i * 4 + a] + bw[i * 4 + z], m = Math.round(w * (1 - t * t * (3 - 2 * t)));
+        if (bw[i * 4 + z] > 40) continue; bi[i * 4 + z] = h; bw[i * 4 + z] = m; bw[i * 4 + a] = w - m;
+      }
+    });
   }
   function normals(p, t) {
     var n = new Float32Array(p.length);
@@ -63,11 +77,16 @@
   }
 
   /* ---------- pose → matrices de hueso ---------- */
-  function ik(A, T, l1, l2, pole) {
-    var d = sub(T, A), L = Math.max(Math.abs(l1 - l2) + 1e-3, Math.min(len(d), l1 + l2 - 1e-3)), u = norm(d);
+  function ik(A, T, l1, l2, pole, fold) {
+    var d = sub(T, A), mn = fold ? Math.sqrt(l1 * l1 + l2 * l2 - 2 * l1 * l2 * Math.cos(fold * PI / 180)) : Math.abs(l1 - l2) + 1e-3, L = Math.max(mn, Math.min(len(d), l1 + l2 - 1e-3)), u = norm(d);
     var x = (l1 * l1 + L * L - l2 * l2) / (2 * L), h = Math.sqrt(Math.max(0, l1 * l1 - x * x)), n = sub(pole, mul(u, dot(pole, u))); n = norm(n);
-    var M = add(add(A, mul(u, x)), mul(n, h)); return { m: M, e: add(A, mul(u, L)), n: n, u: u };
+    var M = add(add(A, mul(u, x)), mul(n, h)); /* f: dirección de flexión, perpendicular al primer segmento. No cambia de signo aunque el codo o la rodilla crucen la línea. */
+    return { m: M, e: add(A, mul(u, L)), n: n, u: u, f: norm(sub(mul(u, h), mul(n, x))), f2: norm(add(mul(n, L - x), mul(u, h))) };
   }
+  /* Dirección de flexión v perpendicular al segmento d. Con la articulación casi recta no está definida: pasa poco a poco a la de referencia r. */
+  function soft(v, d, r) { var p = sub(v, mul(d, dot(v, d))), q = norm(sub(r, mul(d, dot(r, d)))), k = Math.max(0, Math.min(1, (len(p) - .1) / .3)); k = k * k * (3 - 2 * k); return k >= 1 ? p : norm(add(mul(norm(len(p) < 1e-5 ? q : p), k), mul(q, 1 - k + .02))); }
+  /* Frente del muslo según la pelvis, sin giro propio. */
+  function front(W, t) { var d = mv(tr(W), t), k = d[2] / Math.max(.05, 1 - d[1]); return mv(W, [-d[0] * k, -(d[1] - 1) * k, 1 - d[2] * k]); }
   function solve(ps, sex) {
     mesh(); var R = RIG[sex], J = R.J, W = {}, P = {}, out = {};
     var root = mm(mm(axis([0, 1, 0], ps.yaw || 0), axis([1, 0, 0], ps.p || 0)), mm(axis([0, 0, 1], ps.roll || 0), axis([0, 1, 0], ps.ry || 0)));
@@ -89,12 +108,14 @@
       W['clav' + s] = mm(C, rot);
       var S = P['uarm' + s] = est(W['clav' + s]), E, H, ux, fl, hd, gp = a.grip == null ? 1 : a.grip, l2 = a.flat ? r.lf : r.lf + r.lh * .92;
       var pole = a.pole ? (a.loc ? mv(C, a.pole) : a.pole) : [g * .5, -.4, -1];
-      if (a.to) { var k = ik(S, tgt, r.lu, l2, pole); E = k.m; fl = mul(k.n, -1); var fdr = norm(sub(k.e, E)); H = add(E, mul(fdr, r.lf)); }
-      else { E = add(S, mul(norm(dir), r.lu)); var f = a.loc ? mv(C, a.f) : a.f; H = add(E, mul(norm(f), r.lf)); fl = sub(norm(f), mul(norm(dir), dot(norm(f), norm(dir)))); if (len(fl) < .12) fl = mul(pole, -1); }
+      if (a.to) { var k = ik(S, tgt, r.lu, l2, pole, 36); E = k.m; fl = k.f; var fdr = norm(sub(k.e, E)); H = add(E, mul(fdr, r.lf)); }
+      else { E = add(S, mul(norm(dir), r.lu)); var f = a.loc ? mv(C, a.f) : a.f; H = add(E, mul(norm(f), r.lf)); fl = soft(norm(f), norm(dir), mul(pole, -1)); }
       ux = sub(E, S); var fd = norm(sub(H, E));
       /* dirección de flexión respecto al antebrazo */
       var ax = norm(cross(norm(ux), fl)), ff = norm(cross(ax, fd));
       W['uarm' + s] = align(r.ua, r.fx, ux, fl);
+      var c0 = W['clav' + s], sw0 = mm(c0, swing(norm(r.ua), norm(mv(tr(c0), ux)))), tq = twist(W['uarm' + s], sw0, norm(ux));
+      P['sh' + s] = S; W['sh' + s] = mm(axis(norm(ux), Math.max(-50, Math.min(50, tq * .35))), sw0);
       var rax = norm(cross(norm(r.ua), r.fx)), rff = norm(cross(rax, norm(r.fa)));
       var tw = a.flat ? null : (a.tw || 0), W0 = align(r.fa, rff, fd, ff), thumb0;
       /* pulgar en reposo: aproximado por la normal del eje de la mano */
@@ -102,7 +123,7 @@
         var hv = norm(a.flat === true ? [0, 0, 1] : [a.flat[0] * (ps.a ? g : 1), a.flat[1], a.flat[2]]), pn = a.palm || [0, -1, 0];
         W['hand' + s] = align(r.ha, B[sex].palm[s], hv, pn);
         /* giro del antebrazo a medio camino hacia la mano */
-        var pw = mv(W['hand' + s], B[sex].palm[s]), p0 = mv(W0, B[sex].palm[s]); W['farm' + s] = mm(axis(fd, .5 * sang(p0, pw, fd)), W0);
+        W['farm' + s] = mm(axis(fd, .5 * twist(W['hand' + s], W0, fd)), W0);
       } else {
         var th = add(mul(ff, Math.cos(tw * PI / 180)), mul(norm(cross(ff, fd)), g * Math.sin(tw * PI / 180)));
         var hdv = a.hd ? norm(a.hd) : fd, pnw = mul(cross(hdv, th), g);
@@ -116,11 +137,11 @@
       /* pierna */
       var l = ps['l' + s] || (ps.l && mirL(ps.l, g)) || { to: [g * .13, .072, 0] };
       P['thigh' + s] = add(P.root, mv(root, sub(J['thigh' + s], J.root)));
-      var T = P['thigh' + s], K, N, kp = l.pole ? l.pole : [g * .15, 0, 1], kf;
-      if (l.to) { var q = ik(T, resolve(l.to, g), r.lt, r.ls, kp); K = q.m; N = q.e; kf = q.n; }
-      else { K = add(T, mul(norm(l.t), r.lt)); N = add(K, mul(norm(l.s), r.ls)); var bb = sub(norm(l.t), mul(norm(l.s), dot(norm(l.t), norm(l.s)))); kf = len(bb) > .12 ? sub(norm(l.t), norm(l.s)) : kp; }
+      var T = P['thigh' + s], K, N, ks, kp = l.pole ? l.pole : [g * .15, 0, 1], kf;
+      if (l.to) { var q = ik(T, resolve(l.to, g), r.lt, r.ls, kp); K = q.m; N = q.e; kf = mul(q.f, -1); ks = q.f2; }
+      else { K = add(T, mul(norm(l.t), r.lt)); N = add(K, mul(norm(l.s), r.ls)); kf = soft(mul(norm(l.s), -1), norm(l.t), l.pole ? kp : front(root, norm(l.t))); ks = soft(norm(l.t), norm(l.s), kf); }
       W['thigh' + s] = align(r.th, [g * .1, 0, 1], sub(K, T), kf);
-      W['shin' + s] = align(r.sh, [g * .1, 0, 1], sub(N, K), kf);
+      W['shin' + s] = align(r.sh, [g * .1, 0, 1], sub(N, K), ks);
       P['shin' + s] = K; P['foot' + s] = N; out.kn[s] = K;
       var fo = l.fd ? norm(l.fd) : norm([g * .2, 0, 1]), fu = l.fu || (Math.abs(fo[1]) > .8 ? sub(K, N) : [0, 1, 0]);
       var flatDir = norm([r.ft[0], 0, r.ft[2]]);
@@ -130,7 +151,7 @@
       out.foot[s] = N;
     });
     function resolve(t, g) { return typeof t === 'function' ? t({ g: g, P: P, W: W, at: function (b, v) { return add(P[b], mv(W[b], v)); } }) : t; }
-    function elbowDir(S0, t, r, a) { var k = ik(S0, t, r.lu, a.flat ? r.lf : r.lf + r.lh * .92, a.pole || [r.g * .5, -.4, -1]); return sub(k.m, S0); }
+    function elbowDir(S0, t, r, a) { var k = ik(S0, t, r.lu, a.flat ? r.lf : r.lf + r.lh * .92, a.pole || [r.g * .5, -.4, -1], 36); return sub(k.m, S0); }
     var M = new Float32Array(B.bones.length * 12);
     B.bones.forEach(function (b, i) {
       var w = W[b], t = sub(P[b], mv(w, J[b]));
@@ -139,6 +160,10 @@
     out.P = P; out.W = W; out.M = M; return out;
   }
   function sang(a, b, ax) { a = sub(a, mul(ax, dot(a, ax))); b = sub(b, mul(ax, dot(b, ax))); return Math.atan2(dot(cross(a, b), ax), dot(a, b)) * 180 / PI; }
+  /* giro de A respecto de B alrededor del eje d, sin contar la flexión de la muñeca */
+  function twist(A, B, d) { var q = mm(A, tr(B)), v = dot([q[7] - q[5], q[2] - q[6], q[3] - q[1]], d); return 2 * Math.atan2(v, Math.max(1e-6, 1 + q[0] + q[4] + q[8])) * 180 / PI; }
+  /* rotación mínima que lleva a → b */
+  function swing(a, b) { var x = cross(a, b), l = len(x); return l < 1e-5 ? I3 : axis(mul(x, 1 / l), Math.atan2(l, dot(a, b)) * 180 / PI); }
   function mx(v, g) { return v && typeof v !== 'function' ? [v[0] * g, v[1], v[2]] : v; }
   function mirA(a, g) { return Object.assign({}, a, { to: mx(a.to, g), pole: mx(a.pole, g), u: mx(a.u, g), f: mx(a.f, g), hd: mx(a.hd, g) }); }
   function mirL(l, g) { return Object.assign({}, l, { to: mx(l.to, g), pole: mx(l.pole, g), t: mx(l.t, g), s: mx(l.s, g), fd: mx(l.fd, g) }); }
@@ -146,16 +171,16 @@
 
   /* ---------- WebGL ---------- */
   var gl = null, cv = null, PB, PP, VA = {}, texD, texM, pb, dead = false, MK = {}, MO = [];
-  var VS = '#version 300 es\nprecision highp float;layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec3 pf;layout(location=3)in vec3 nf;layout(location=4)in vec4 bi;layout(location=5)in vec4 bw;layout(location=6)in vec3 pr;layout(location=7)in vec3 pn;' +
-    'uniform vec4 M[72];uniform mat4 VP;uniform vec2 gr;uniform float shad;out vec3 vr,vn,vw,vrn;' +
+  var VS = '#version 300 es\nprecision highp float;layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec3 pf;layout(location=3)in vec3 nf;layout(location=4)in vec4 bi;layout(location=5)in vec4 bw;layout(location=6)in vec3 pr;layout(location=7)in vec3 pn;layout(location=8)in vec3 pm;' +
+    'uniform vec4 M[72];uniform mat4 VP;uniform vec2 gr;uniform float shad;out vec3 vr,vn,vw,vrn,vm;' +
     'void main(){float g=p.x>0.?gr.x:gr.y;vec3 q=mix(p,pf,g),m=mix(n,nf,g);vec4 a=vec4(0),b=vec4(0),c=vec4(0);for(int i=0;i<4;i++){int k=int(bi[i])*3;a+=M[k]*bw[i];b+=M[k+1]*bw[i];c+=M[k+2]*bw[i];}' +
-    'vec4 h=vec4(q,1);vec3 w=vec3(dot(a,h),dot(b,h),dot(c,h));vn=vec3(dot(a.xyz,m),dot(b.xyz,m),dot(c.xyz,m));vr=pr;vrn=pn;' +
+    'vec4 h=vec4(q,1);vec3 w=vec3(dot(a,h),dot(b,h),dot(c,h));vn=vec3(dot(a.xyz,m),dot(b.xyz,m),dot(c.xyz,m));vr=pr;vrn=pn;vm=pm;' +
     'if(shad>.5){w.x+=w.y*.2;w.z-=w.y*.06;w.y=.002;}vw=w;gl_Position=VP*vec4(w,1);}';
-  var FS = '#version 300 es\nprecision highp float;in vec3 vr,vn,vw,vrn;uniform sampler2D D,H;uniform vec3 eye;uniform float shad,fem,pulse,def,sty,xr;out vec4 o;' +
+  var FS = '#version 300 es\nprecision highp float;in vec3 vr,vn,vw,vrn,vm;uniform sampler2D D,H;uniform vec3 eye;uniform float shad,fem,pulse,def,sty,xr;out vec4 o;' +
     'vec2 uvOf(float back){return vec2((vr.x/1.24+.5)*.5+back*.5,1.-vr.y/1.8);}' +
     'void main(){if(shad>.5){o=vec4(0,0,0,.42);return;}' +
-    'float bk=smoothstep(.12,-.12,vrn.z);vec4 d=mix(texture(D,uvOf(0.)),texture(D,uvOf(1.)),bk),h=mix(texture(H,uvOf(0.)),texture(H,uvOf(1.)),bk);' +
-    'vec3 N=normalize(vn),V=normalize(eye-vw);float side=smoothstep(.05,.5,abs(vrn.z));' +
+    'float bk=smoothstep(.12,-.12,vrn.z);vec4 d=mix(texture(D,uvOf(0.)),texture(D,uvOf(1.)),bk);vec2 cv=smoothstep(vec2(.43),vec2(.55),vm.xy);vec4 hs=vec4(cv*clamp(vm.z,0.,1.),.25+d.b*.6,1.),ht=vrn.z<0.?texture(H,uvOf(1.)):texture(H,uvOf(0.));ht.rg*=smoothstep(1.53,1.51,vr.y);float inr=smoothstep(.1,-.25,vrn.x*sign(vr.x))*smoothstep(.48,.54,vr.y)*smoothstep(.98,.9,vr.y),clf=smoothstep(.5,.46,vr.y)*smoothstep(.2,-.1,vrn.z),sf=max(inr,clf);vec4 h=mix(hs,ht,smoothstep(mix(.34,.72,sf),mix(.62,1.02,sf),abs(vrn.z)));' +
+    'vec3 N=normalize(vn),V=normalize(eye-vw);float side=smoothstep(.22,.68,abs(vrn.z));' +
     /* relieve: gradiente en pantalla del mapa de alturas */
     'vec3 dx=dFdx(vw),dy=dFdy(vw);float hx=dFdx(d.b),hy=dFdy(d.b);vec3 r1=cross(dy,N),r2=cross(N,dx);float dt=dot(dx,r1);vec3 g=sign(dt)*(hx*r1+hy*r2);N=normalize(abs(dt)*N-g*.0125*side*def);' +
     'float line=min(1.,d.r)*side*def;' +
@@ -180,7 +205,7 @@
     'float a=dot(N,L1),df=max(0.,a*.84+.16),b=max(0.,dot(N,L2)),k=max(0.,dot(N,L3));float ao=.70+.30*N.y;' +
     'vec3 col=c*(df*vec3(1.16,1.07,.98)+k*vec3(.17,.19,.25)+vec3(.17,.18,.22)*ao);' +
     'float sp=pow(max(0.,dot(N,normalize(L1+V))),26.);col+=sp*mix(.20,.06,gone)*(1.+h.r*.9);' +
-    'float fr=pow(1.-max(0.,dot(N,V)),3.);col+=fr*(vec3(.24,.28,.40)*(.3+b))+b*c*vec3(.4,.46,.62)*.8;' +
+    'float nv=dot(N,V),fr=pow(1.-abs(nv),3.)*(nv<0.?.35:1.);col+=fr*(vec3(.24,.28,.40)*(.3+b))+b*c*vec3(.4,.46,.62)*.8;' +
     'col+=c*h.r*pulse*.4;if(sty>.5)col+=cm*mk*(sty<1.5?.42:.14);if(sty>.5&&sty<1.5)col+=(1.-mk)*fr*vec3(.10,.34,.55);col=pow(clamp(col,0.,1.),vec3(.9));o=vec4(col,1);}';
   var PV = '#version 300 es\nprecision highp float;layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec4 c;uniform mat4 VP;uniform float shad;out vec3 vn,vw;out vec4 vc;' +
     'void main(){vec3 w=p;if(shad>.5){w.x+=w.y*.2;w.z-=w.y*.06;w.y=.002;}vn=n;vw=w;vc=c;gl_Position=VP*vec4(w,1);}';
@@ -267,15 +292,47 @@
     for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) for (var k = 0; k < 4; k++) o[c * 4 + r] += P[k * 4 + r] * V[c * 4 + k];
     return { m: o, e: e };
   }
+  /* ---------- músculos sobre la superficie ----------
+     El contorno se dibuja en dos láminas (frente y espalda). En los costados esa proyección se estira, así que ahí no se usa:
+     el valor se completa por difusión entre vértices vecinos. Así el borde queda continuo alrededor del cuerpo.
+     Devuelve por vértice [cobertura principal, cobertura de apoyo, intensidad]. */
+  var NB = null;
+  function neighbors() {
+    if (NB) return NB; var T = B.tri, n = B.m.p.length / 3, L = [], i, k; for (i = 0; i < n; i++) L.push([]);
+    var link = function (a, b) { if (L[a].indexOf(b) < 0) L[a].push(b); if (L[b].indexOf(a) < 0) L[b].push(a); };
+    for (i = 0; i < T.length; i += 3) { link(T[i], T[i + 1]); link(T[i + 1], T[i + 2]); link(T[i + 2], T[i]); }
+    var st = new Uint32Array(n + 1), e = []; for (i = 0; i < n; i++) { st[i] = e.length; for (k = 0; k < L[i].length; k++) e.push(L[i][k]); } st[n] = e.length; return NB = { st: st, e: new Uint32Array(e), n: n };
+  }
+  function paint(c, main, sec, heat) {
+    var nb = neighbors(), n = nb.n, out = new Float32Array(n * 3); if (!main.length && !sec.length && !(heat && Object.keys(heat).length)) return out;
+    var N = c.width, D = c.getContext('2d').getImageData(0, 0, N, N).data, p = B.m.p, q = B.m.np, w = new Float32Array(n), V = [new Float32Array(n), new Float32Array(n), new Float32Array(n)], O, i, k, it;
+    for (i = 0; i < n; i++) {
+      var x = p[i * 3], y = p[i * 3 + 1], nz = q[i * 3 + 2], back = nz < 0 ? 1 : 0, px = Math.round(((x / 1.24 + .5) * .5 + back * .5) * N), py = Math.round((1 - y / 1.8) * N), a = (Math.max(0, Math.min(N - 1, py)) * N + Math.max(0, Math.min(N - 1, px))) * 4, r = D[a] / 255, g = D[a + 1] / 255, t = Math.max(0, Math.min(1, (Math.abs(nz) - .18) / .37));
+      if (y > 1.52) r = g = 0; w[i] = y > 1.52 ? 1 : t * t * (3 - 2 * t); V[0][i] = Math.min(1, r * (r > .1 ? 4 : 0)); V[1][i] = Math.min(1, g * (g > .1 ? 4 : 0)); V[2][i] = Math.max(r, g);
+    }
+    O = V.map(function (v) { return v.slice(); });
+    var pass = function (v, o, keep) { var u = new Float32Array(n); for (var i = 0; i < n; i++) { var s = 0, a = nb.st[i], b = nb.st[i + 1]; for (var k = a; k < b; k++) s += v[nb.e[k]]; var m = b > a ? s / (b - a) : v[i]; u[i] = keep ? w[i] * o[i] + (1 - w[i]) * m : .5 * v[i] + .5 * m; } return u; };
+    for (k = 0; k < 3; k++) { for (i = 0; i < n; i++) if (w[i] < .5) V[k][i] = 0; for (it = 0; it < 36; it++) V[k] = pass(V[k], O[k], true); for (it = 0; it < 5; it++) V[k] = pass(V[k]); }
+    /* islas sueltas de pocos vértices: se descartan */
+    [0, 1].forEach(function (k) { var v = V[k], seen = new Uint8Array(n); for (var i = 0; i < n; i++) { if (seen[i] || v[i] < .43) continue; var st = [i], g = []; seen[i] = 1; while (st.length) { var a = st.pop(); g.push(a); for (var e = nb.st[a]; e < nb.st[a + 1]; e++) { var b = nb.e[e]; if (!seen[b] && v[b] >= .43) { seen[b] = 1; st.push(b); } } } if (g.length < 9) g.forEach(function (a) { v[a] = 0; }); } });
+    for (i = 0; i < n; i++) { var cov = Math.max(V[0][i], V[1][i]); out[i * 3] = V[0][i]; out[i * 3 + 1] = V[1][i]; out[i * 3 + 2] = cov > .05 ? Math.min(1, V[2][i] / cov) : 1; }
+    return out;
+  }
   function render(canvas, o) {
     if (!init()) return false;
     var w = canvas.width, h = canvas.height, sex = o.sex === 'f' ? 'f' : 'm', S = o.solved || solve(o.pose, sex), g = new Geo();
     if (cv.width < w || cv.height < h) { cv.width = Math.max(cv.width, w); cv.height = Math.max(cv.height, h); }
-    if (sex === 'f') { var hq = function (v) { return add(S.P.head, mv(S.W.head, sub(v, B.f.J.head))); }; g.ball(hq([0, 1.70, -.115]), .042, [.075, .058, .052]); g.cyl(hq([0, 1.695, -.07]), hq([0, 1.70, -.10]), .022, [.78, .56, .19]); }
-    ['L', 'R'].forEach(function (s) { shoe(g, S, s, sex); });
+    if (sex === 'f') { var hq = function (v) { return add(S.P.head, mv(S.W.head, sub(v, B.f.J.head))); }, xr1 = o.sty === 1, hc = xr1 ? [.11, .15, .22] : [.075, .058, .052]; if (xr1) g.ball(hq([0, 1.655, -.070]), .044, hc); else { g.cyl(hq([0, 1.69, -.06]), hq([0, 1.70, -.10]), .022, [.78, .56, .19]); g.ball(hq([0, 1.70, -.115]), .042, hc); } }
+    if (o.sty !== 1) ['L', 'R'].forEach(function (s) { shoe(g, S, s, sex); });
     if (o.props) o.props(g, S, o.t || 0);
     var key = (o.main || []).join() + '|' + (o.sec || []).join() + '|' + (o.heat ? JSON.stringify(o.heat) : '');
-    texM = MK[key]; if (!texM) { if (MO.length > 13) { var ok = MO.shift(); gl.deleteTexture(MK[ok]); delete MK[ok]; } texM = MK[key] = tex(TW.musclePaint.mask(o.main || [], o.sec || [], o.heat)); MO.push(key); }
+    var mk = MK[key], mb;
+    if (!mk) {
+      if (MO.length > 13) { var ok = MO.shift(); gl.deleteBuffer(MK[ok].b); gl.deleteTexture(MK[ok].t); delete MK[ok]; }
+      var mc = TW.musclePaint.mask(o.main || [], o.sec || [], o.heat); mk = MK[key] = { t: tex(mc), b: gl.createBuffer() };
+      gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, mk.b); gl.bufferData(gl.ARRAY_BUFFER, paint(mc, o.main || [], o.sec || [], o.heat), gl.STATIC_DRAW); MO.push(key);
+    }
+    mb = mk.b; texM = mk.t;
     var fk = Math.round((o.fat || 0) * 10), va = VA[sex + (fk || '')] || (VA[sex + fk] = bodyVA(sex, fk / 10));
     var C = vp(o.cam, w / h);
     gl.viewport(0, 0, w, h); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -283,7 +340,7 @@
     var drawBody = function (sh, xr) {
       gl.useProgram(PB.p); var u = PB.u; gl.uniform4fv(u.M, S.M); gl.uniformMatrix4fv(u.VP, false, C.m); gl.uniform2f(u.gr, S.gL, S.gR); gl.uniform1f(u.shad, sh); gl.uniform1f(u.sty, o.sty || 0); gl.uniform1f(u.xr, xr || 0); gl.uniform1f(u.fem, sex === 'f' ? 1 : 0); gl.uniform1f(u.pulse, o.pulse || 0); gl.uniform3fv(u.eye, C.e);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texD); gl.uniform1i(u.D, 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texM); gl.uniform1i(u.H, 1); gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1f(u.def, 1 - .8 * (o.fat || 0)); gl.bindVertexArray(va); gl.drawElements(gl.TRIANGLES, B.tri.length, gl.UNSIGNED_SHORT, 0);
+      gl.uniform1f(u.def, 1 - .8 * (o.fat || 0)); gl.bindVertexArray(va); gl.bindBuffer(gl.ARRAY_BUFFER, mb); gl.enableVertexAttribArray(8); gl.vertexAttribPointer(8, 3, gl.FLOAT, false, 0, 0); gl.drawElements(gl.TRIANGLES, B.tri.length, gl.UNSIGNED_SHORT, 0);
     };
     var np = g.v.length / 10;
     if (np) { gl.bindVertexArray(VA.p); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(g.v), gl.DYNAMIC_DRAW); }

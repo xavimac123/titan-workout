@@ -1,5 +1,5 @@
 /* Service worker: la app funciona sin conexión. Cambia CACHE al publicar cambios de archivos. */
-const CACHE = 'titan-workout-v35';
+const CACHE = 'titan-workout-v36';
 const ASSETS = ['./', './index.html', './styles.css', './manifest.webmanifest', './icon.svg', './fonts/barlow-400.woff2', './fonts/barlow-600.woff2', './fonts/barlow-cond-600.woff2',
   './js/catalog.js', './js/nombres.js', './js/anim.js', './js/ejercicios2.js', './js/ejercicios3.js', './js/ejercicios4.js', './js/ejercicios5.js', './js/anatomia.js', './js/salud.js', './js/config.js', './js/nube.js', './js/malla.js', './js/musculos.js', './js/figura3d.js', './js/poses.js', './js/figura.js', './js/db.js', './js/logic.js', './js/app.js'];
 
