@@ -23,6 +23,7 @@ js/poses.js        Movimientos en 3D y qué ejercicio usa cada uno
 js/anim.js, figura.js   Dibujo 2D de reserva si el navegador no tiene WebGL2
 js/logic.js        Propuesta semanal, sesión, metas, molestias, progresión, fases
 js/app.js          Pantallas: Hoy, Plan, Ejercicios, Progreso, Ajustes y sesión guiada
+js/anatomia.js     Zonas anatómicas, clasificación de cada ejercicio (ANAT) y fuentes
 js/salud.js        Meta con fecha, nutrición, suelo pélvico, dosis personal, unión de datos, fundamentos
 js/config.js       Configuración de Firebase (null = sin cuentas)
 js/nube.js         Inicio de sesión con Google y sincronización

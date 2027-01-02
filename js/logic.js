@@ -273,7 +273,7 @@
     var parts = [];
     if (has(['pecho', 'triceps', 'hombros'])) parts.push('Empuje');
     if (has(['espalda', 'biceps'])) parts.push('Tirón');
-    if (has(['cuadriceps', 'isquiotibiales', 'gluteos', 'pantorrillas'])) parts.push('Piernas');
+    if (has(['cuadriceps', 'isquiotibiales', 'gluteos', 'aductores', 'pantorrillas'])) parts.push('Piernas');
     if (m.has('abdomen')) parts.push('Core');
     if (exs.some(function (e) { return e.type === 'cardio'; })) parts.push('Cardio');
     return parts.length ? parts.join(' + ') : 'Movilidad';
@@ -358,11 +358,11 @@
   /* Molestias: ejercicios que conviene evitar según la zona (criterio práctico de carga articular, no diagnóstico). */
   TW.PAINS = { rodilla: 'Rodilla', pie: 'Pie o tobillo', lumbar: 'Espalda baja', hombro: 'Hombro', muneca: 'Muñeca' };
   var AVOID = {
-    rodilla: /^(zancad|sentadilla_(bulgara|pared|frontal|barra|sumo|tempo)|goblet_pausa|step_up|gym_extension|gym_prensa|burpees|saltar|jumping|high_knees|mountain)/,
+    rodilla: /^(zancad|sentadilla_(bulgara|pared|frontal|barra|sumo|tempo)|goblet_pausa|step_up|gym_extension|gym_prensa|nordico|plancha_copenhague|burpees|saltar|jumping|high_knees|mountain)/,
     pie: /^(saltar|burpees|jumping|high_knees|elevacion_pantorrillas|pantorrilla|step_up|zancada_caminando|mountain)/,
-    lumbar: /^(remo_barra|remo_mancuernas_2|remo_mochila|peso_muerto|rdl_|kb_swing|superman|elevacion_piernas|sentadilla_(barra|frontal)|pajaros|patada_triceps|crunch$)/,
+    lumbar: /^(remo_barra|remo_mancuernas_2|remo_mochila|peso_muerto|rdl_|kb_swing|superman|buenos_dias|extension_lumbar|elevacion_piernas|sentadilla_(barra|frontal)|pajaros|patada_triceps|crunch$)/,
     hombro: /^(press_(hombro|arnold|inclinado|banca)|kb_press|pike|fondos|dominadas|elevacion(es)?_(lateral|frontal)|extension_(triceps|mochila)|pullover|gym_(press_hombro|jalon)|flexiones_(pies|diamante|banda))/,
-    muneca: /^(flexiones|pike|fondos|mountain|burpees|bird_dog|curl_barra|kb_swing)/
+    muneca: /^(flexiones|pike|fondos|mountain|burpees|bird_dog|curl_barra|curl_muneca|curl_inverso|plancha_toques|kb_swing)/
   };
   TW.painHit = function (zones, e) { return (zones || []).filter(function (z) { return AVOID[z] && AVOID[z].test(e.id); }); };
 
@@ -399,7 +399,7 @@
   };
   var COOL = {
     pecho: ['Brazo en marco de puerta'], espalda: ['Postura del niño'], hombros: ['Brazo cruzado al pecho'], biceps: ['Brazo en marco de puerta'], triceps: ['Tríceps sobre la cabeza'],
-    cuadriceps: ['De pie, talón al glúteo'], isquiotibiales: ['Sentado, alcanzar punta de pies'], gluteos: ['Figura 4 tumbado'], abdomen: ['Gato-vaca'], pantorrillas: ['Pared, rodilla estirada']
+    cuadriceps: ['De pie, talón al glúteo'], isquiotibiales: ['Sentado, alcanzar punta de pies'], gluteos: ['Figura 4 tumbado'], abdomen: ['Gato-vaca'], aductores: ['Mariposa sentado'], pantorrillas: ['Pared, rodilla estirada']
   };
   TW.coolFor = function (items, zones) {
     var cnt = {}, out = []; items.forEach(function (i) { (i.e.muscles || []).forEach(function (m, k) { if (COOL[m]) cnt[m] = (cnt[m] || 0) + (k ? .5 : 1); }); });
@@ -494,9 +494,10 @@
       if (e.unit === 'seg' && e.pattern !== 'core') s -= 2; if (e.id === 'mountain_climbers') s -= 2;
       return s;
     };
+    var zn = function (e, z) { var q = TW.zonesOf && TW.zonesOf(e); return !!q && q.main.indexOf(z) >= 0; };
     var is = function (pat, mus) { return function (e) { return e.pattern === pat && (!mus || mus.indexOf(e.muscles[0]) >= 0); }; };
     var SL = { sq: is('sentadilla'), hinge: is('bisagra'), lunge: is('zancada'), chest: is('empuje', ['pecho']), press: is('empuje', ['hombros']), pull: is('tiron', ['espalda']), core: is('core'),
-      delt: function (e) { return e.muscles[0] === 'hombros' && e.pattern !== 'empuje'; }, bi: is('aislamiento', ['biceps']), tri: function (e) { return e.muscles[0] === 'triceps'; }, calf: is('aislamiento', ['pantorrillas']), glute: function (e) { return e.muscles[0] === 'gluteos' && e.pattern !== 'sentadilla'; }, ham: function (e) { return e.muscles[0] === 'isquiotibiales'; } };
+      delt: function (e) { return e.muscles[0] === 'hombros' && e.pattern !== 'empuje' && !zn(e, 'manguito'); }, bi: is('aislamiento', ['biceps']), tri: function (e) { return e.muscles[0] === 'triceps'; }, calf: function (e) { return e.muscles[0] === 'pantorrillas' && !zn(e, 'tibial') && !zn(e, 'soleo'); }, glute: function (e) { return e.muscles[0] === 'gluteos' && e.pattern !== 'sentadilla' && (!TW.zonesOf || !TW.zonesOf(e) || zn(e, 'glut_max')); }, ham: function (e) { return e.muscles[0] === 'isquiotibiales'; } };
     var TA = ['chest', 'pull', 'press', 'core', 'bi', 'tri'], PA = ['sq', 'hinge', 'core', 'calf', 'glute', 'ham'], TB = ['pull', 'chest', 'delt', 'bi', 'tri', 'core'], PB = ['ham', 'lunge', 'core', 'glute', 'calf', 'sq'];
     var PLAN = { 3: [['sq', 'chest', 'pull', 'core', 'press'], ['hinge', 'press', 'pull', 'core', 'glute'], ['lunge', 'chest', 'pull', 'core', 'ham']], 4: [TA, PA, TB, PB], 5: [TA, PA, TB, PB, ['sq', 'chest', 'pull', 'core', 'delt']], 6: [TA, PA, TB, PB, ['press', 'pull', 'chest', 'bi', 'tri'], ['hinge', 'sq', 'core', 'calf', 'glute']] }[n];
     var ALTN = { lunge: ['sq', 'glute', 'hinge'], sq: ['lunge', 'glute'], press: ['delt', 'chest'], delt: ['press'], ham: ['hinge', 'glute'], hinge: ['ham', 'glute'], chest: ['press', 'tri'], pull: ['bi'], calf: ['glute'] };

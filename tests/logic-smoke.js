@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { window: {}, console };
 ctx.window = ctx;
-for (const f of ['js/catalog.js', 'js/figura.js', 'js/nombres.js', 'js/anim.js', 'js/ejercicios2.js', 'js/ejercicios3.js', 'js/ejercicios4.js', 'js/ejercicios5.js', 'js/figura3d.js', 'js/poses.js', 'js/logic.js', 'js/salud.js']) {
+for (const f of ['js/catalog.js', 'js/figura.js', 'js/nombres.js', 'js/anim.js', 'js/ejercicios2.js', 'js/ejercicios3.js', 'js/ejercicios4.js', 'js/ejercicios5.js', 'js/anatomia.js', 'js/figura3d.js', 'js/poses.js', 'js/logic.js', 'js/salud.js']) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
 }
 const TW = ctx.TW;
@@ -152,6 +152,17 @@ ok(Math.abs(ma[1].v - 81) < 1e-9, 'promedio móvil de los registros');
   const M = TW.mergeState(A, B), N = TW.mergeState(B, A);
   ok(M.logs.length === 3 && M.logs.find(l => l.date === 'd1').sets.length === 3 && M.profile.name === 'A' && M.body[0].kg === 80 && M.free.d1.length === 2, 'unión de dos teléfonos sin perder registros');
   ok(N.logs.length === 3 && N.profile.name === 'A' && N.body[0].kg === 80, 'la unión no depende del orden');
+}
+
+// ---------- v35: estructura anatómica ----------
+{
+  const F = TW.CATALOG.filter(e => e.type === 'fuerza'), miss = F.filter(e => !TW.zonesOf(e)).map(e => e.id);
+  ok(!miss.length, 'todo ejercicio de fuerza tiene zona anatómica ' + miss);
+  ok(Object.keys(TW.ANAT).every(id => TW.CATALOG.some(e => e.id === id)), 'sin clasificaciones huérfanas');
+  ok(F.every(e => { const z = TW.zonesOf(e); return z.main.concat(z.sec).every(k => TW.ZONES[k]) && z.main.every(k => e.muscles.includes(TW.ZONES[k][1])); }), 'zonas válidas y coherentes con su grupo');
+  const sin = Object.keys(TW.ZONES).filter(k => k !== 'psoas' && k !== 'transverso' && !F.some(e => TW.zonesOf(e).main[0] === k)); ok(!sin.length, 'cada zona tiene al menos un ejercicio propio ' + sin);
+  ok(Object.values(TW.ZONES).every(z => TW.MUSCLES[z[1]] && z[4].every(r => TW.REFS[r])), 'cada zona cita su fuente');
+  ok(TW.exBase({ custom: [] }, 'dominadas_supinas').muscles[0] === 'espalda' && TW.exBase({ custom: [] }, 'pullover_mancuerna').muscles[0] === 'pecho', 'correcciones: dominada supina → espalda, pullover → pecho');
 }
 
 console.log(fails ? '\n' + fails + ' fallos' : '\nTodas las pruebas pasaron');

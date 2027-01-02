@@ -471,3 +471,7 @@ button.wide:not(.ghost),.go:not(.ghost){background:linear-gradient(180deg,#FF9D4
 @media (prefers-reduced-motion:reduce){.orb i{transition-duration:.01s}}
 
 :root{color-scheme:dark}label.check input[type=checkbox]{accent-color:var(--orange)}
+
+/* ---------- v35: zonas anatómicas ---------- */
+.zrow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:12px -16px 4px;padding:2px 16px}.zrow button{flex:none;width:96px;padding:0 0 8px;border-radius:16px;overflow:hidden;background:var(--card);border:1px solid rgba(130,170,210,.13);font-size:.82rem;line-height:1.15;color:var(--txt);font-weight:600;display:block;min-height:0}.zrow .zf{display:block;width:100%;height:74px;background:var(--xr);margin-bottom:6px}.zrow span{display:block;padding:0 4px}.zrow .sel{border-color:var(--gold);color:var(--gold)}
+.anat{list-style:none;padding:0;margin:10px 0 0}.anat li{position:relative;padding:6px 0 6px 20px}.anat i{position:absolute;left:0;top:13px;width:10px;height:10px;border-radius:3px;background:#ff4a2b}.anat i.b{background:#b9772f}.anat b,.anat small{display:block}

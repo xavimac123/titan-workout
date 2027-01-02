@@ -114,6 +114,11 @@
       ['Series por semana', 'Más series semanales por músculo dan más músculo y fuerza, con beneficio decreciente. Titan cuenta como media serie el trabajo indirecto (el bíceps en un remo).', 'Pelland y col.', 'https://sportrxiv.org/index.php/server/preprint/view/460'],
       ['Esfuerzo mínimo', '150 min de actividad moderada por semana y fuerza 2 días o más. 20 min diarios son 140: la caminata del día libre completa el resto.', 'OMS 2020', 'https://pubmed.ncbi.nlm.nih.gov/33239350/'],
       ['Grasa localizada', 'Entrenar una zona desarrolla ese músculo, pero no elige de dónde se pierde la grasa.', 'Ramírez-Campillo 2022', 'https://doi.org/10.5114/HM.2022.110373']]],
+    ['Qué músculo trabaja cada ejercicio', [
+      ['Clasificación', 'Cada ejercicio se asigna a una zona muscular según un libro de anatomía del entrenamiento y estudios de activación.', 'Directorio ExRx', 'https://exrx.net/Lists/Directory'],
+      ['Límite de la electromiografía', 'Más activación eléctrica en un estudio no garantiza más crecimiento. Orienta, no decide.', 'Vigotsky 2022', 'https://link.springer.com/content/pdf/10.1007/s40279-021-01619-2.pdf'],
+      ['Sentadilla', 'En entrenamiento de 10 semanas creció cuádriceps, glúteo y aductores, no isquiotibiales. Por eso Titan pide un ejercicio aparte para ellos.', 'Kubo 2019', 'https://pubmed.ncbi.nlm.nih.gov/31230110/'],
+      ['Pantorrilla', 'De pie creció mucho más el gemelo que sentado; el sóleo, parecido.', 'Kinoshita 2023', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10753835']]],
     ['Sueño', [
       ['Duración', 'Siete horas o más, de forma regular, para adultos.', 'AASM y SRS 2015', 'https://pubmed.ncbi.nlm.nih.gov/25979105/'],
       ['Pérdida de grasa', 'Con pocas calorías, dormir menos hizo perder menos grasa y más masa magra. Estudio pequeño, 10 personas.', 'Nedeltcheva 2010', 'https://pubmed.ncbi.nlm.nih.gov/20921542/'],
